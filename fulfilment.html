@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fulfilment | Meenad's Fragrances</title>
+
+    <link rel="stylesheet" href="fulfilment.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body>
+
+    <main class="fulfilment-container">
+
+        <h1>Choose Your Fulfilment Method</h1>
+        <p>Select how you would like to receive your order.</p>
+
+        <!-- Fulfilment Options -->
+        <section class="fulfilment-options">
+
+            <div class="option-card">
+                <input type="radio" id="pickup" name="fulfilment" value="pickup">
+                <label for="pickup">
+                    <h3>Store Pickup</h3>
+                    <p>Collect your order from our pickup location in Abuja.</p>
+                </label>
+            </div>
+
+            <div class="option-card">
+                <input type="radio" id="delivery" name="fulfilment" value="delivery">
+                <label for="delivery">
+                    <h3>Home Delivery</h3>
+                    <p>Have your order delivered to your preferred address.</p>
+                </label>
+            </div>
+
+        </section>
+
+        <!-- Pickup Details -->
+        <section id="pickup-details" class="details-section" hidden>
+            <h2>Pickup Location</h2>
+            <p>No. 6, Ilesha Close, Area 3, Garki, Abuja, Nigeria.</p>
+        </section>
+
+        <!-- Delivery Details -->
+        <section id="delivery-details" class="details-section" hidden>
+            <h2>Delivery Information</h2>
+
+            <form id="delivery-form">
+
+                <label for="customer-name">Full Name</label>
+                <input type="text" id="customer-name" required>
+
+                <label for="customer-phone">Phone Number</label>
+                <input type="tel" id="customer-phone" required>
+
+                <label for="customer-email">Email Address</label>
+                <input type="email" id="customer-email" required>
+
+                <label for="delivery-address">Delivery Address</label>
+                <textarea id="delivery-address" required></textarea>
+
+                <div class="delivery-notice">
+                    <h3>Delivery Payment Information</h3>
+
+                    <p>
+                        Delivery charges are separate from your order payment
+                        and will be paid directly to the delivery courier
+                        upon arrival.
+                    </p>
+
+                    <p>
+                        Our delivery courier will contact you to arrange
+                        the delivery.
+                    </p>
+                </div>
+
+            </form>
+        </section>
+
+        <!-- Order Summary -->
+        <section class="order-summary">
+            <h2>Order Summary</h2>
+
+            <p>
+                Subtotal:
+                <span id="subtotal">₦0</span>
+            </p>
+
+            <p id="delivery-payment-info" hidden>
+                Delivery charges:
+                <span>Pay courier on arrival</span>
+            </p>
+
+            <hr>
+
+            <h3>
+                Total to Pay:
+                <span id="total">₦0</span>
+            </h3>
+
+            <p class="payment-note">
+                Your online payment covers the products only.
+            </p>
+        </section>
+
+        <button type="button" id="continue-button">
+            Continue to Payment
+        </button>
+
+    </main>
+
+    <script src="fulfilment.js"></script>
+
+</body>
+
+</html>

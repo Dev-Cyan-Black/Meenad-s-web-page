@@ -211,6 +211,7 @@ body {
     color: #000;
     border: none;
     font-weight: bold;
+    text-decoration: none;
 }
 
 .checkout-btn:disabled,
