@@ -1,0 +1,5 @@
+# Environment variables
+Backend/.env
+
+# Python virtual environment
+Backend/venv/

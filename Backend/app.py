@@ -1,6 +1,14 @@
+import os
+import requests
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from dotenv import load_dotenv
+
+# Load environment variables
+load_dotenv()
+
+PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
 
 app = Flask(__name__)
 CORS(app)
@@ -54,6 +62,7 @@ def delivery_fee():
         "currency": "NGN"
     })
 
+print("Paystack key loaded:", bool(PAYSTACK_SECRET_KEY))
 
 if __name__ == "__main__":
     app.run(debug=True)
