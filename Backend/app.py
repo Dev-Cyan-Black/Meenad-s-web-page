@@ -29,7 +29,7 @@ PRODUCTS = {
         "50ml": 3000
     },
 
-    "Cous Cous": {
+    "Cous-Cous": {
         "500ml": 25000,
         "250ml": 12500,
         "100ml": 5000,
@@ -148,6 +148,111 @@ PRODUCTS = {
         "50ml": 2000
     }
 }
+
+def calculate_cart_total(cart):
+    if not isinstance(cart, list) or not cart:
+        raise ValueError("Your cart is empty or invalid.")
+
+    total = 0
+
+    for item in cart:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid cart item.")
+
+        name = item.get("name")
+        size = item.get("size")
+        quantity = item.get("quantity")
+
+        # Check if the product exists
+        if name not in PRODUCTS:
+            raise ValueError(f"Product '{name}' does not exist.")
+
+        # Check if the selected size is available
+        if size not in PRODUCTS[name]:
+            raise ValueError(f"Size '{size}' is unavailable for {name}.")
+
+        # Validate quantity
+        if (
+            isinstance(quantity, bool)
+            or not isinstance(quantity, int)
+            or quantity < 1
+            or quantity > 99
+        ):
+            raise ValueError("Invalid product quantity.")
+
+        # Calculate using the official backend price
+        price = PRODUCTS[name][size]
+        total += price * quantity
+
+    return total
+
+
+@app.route("/api/initialize-payment", methods=["POST"])
+def initialize_payment():
+    data = request.get_json(silent=True) or {}
+
+    # Get customer information
+    customer_name = data.get("name")
+    customer_phone = data.get("phone")
+    customer_email = data.get("email")
+
+    # Get cart
+    cart = data.get("cart")
+
+    # Validate customer information
+    if not all([customer_name, customer_phone, customer_email]):
+        return jsonify({"error": "Please provide all customer details."}), 400
+
+    # Calculate the total using backend prices
+    try:
+        total = calculate_cart_total(cart)
+    except (ValueError, TypeError) as error:
+        return jsonify({"error": str(error)}), 400
+
+    # Check that the Paystack key is available
+    if not PAYSTACK_SECRET_KEY:
+        return jsonify({"error": "Payment service is not configured."}), 500
+
+    # Prepare Paystack payment request
+    payment_data = {
+        "email": customer_email,
+        "amount": total * 100,
+        "currency": "NGN",
+        "callback_url": "http://127.0.0.1:5000/api/payment/callback",
+        "metadata": {
+            "customer_name": customer_name,
+            "customer_phone": customer_phone,
+            "cart": cart
+        }
+    }
+
+    try:
+        response = requests.post(
+            "https://api.paystack.co/transaction/initialize",
+            headers={
+                "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}",
+                "Content-Type": "application/json"
+            },
+            json=payment_data,
+            timeout=30
+        )
+
+        result = response.json()
+
+        if response.status_code != 200 or not result.get("status"):
+            return jsonify({
+                "error": "Unable to initialise payment. Please try again."
+            }), 502
+
+        return jsonify({
+            "authorization_url": result["data"]["authorization_url"],
+            "reference": result["data"]["reference"]
+        })
+
+    except requests.RequestException:
+        return jsonify({
+            "error": "Could not connect to the payment service."
+        }), 502
 
 
 PICKUP_LOCATION = (
