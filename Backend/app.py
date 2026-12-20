@@ -1,4 +1,6 @@
 import os
+import sqlite3
+import json
 import requests
 
 from flask import Flask, jsonify, request
@@ -12,6 +14,37 @@ PAYSTACK_SECRET_KEY = os.getenv("PAYSTACK_SECRET_KEY")
 
 app = Flask(__name__)
 CORS(app)
+
+# Database location
+DATABASE = os.path.join(os.path.dirname(__file__), "orders.db")
+
+
+# Create the orders database
+def init_db():
+    connection = sqlite3.connect(DATABASE)
+
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            reference TEXT UNIQUE NOT NULL,
+            customer_name TEXT NOT NULL,
+            customer_phone TEXT NOT NULL,
+            customer_email TEXT NOT NULL,
+            fulfilment TEXT NOT NULL,
+            delivery_address TEXT,
+            cart TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    connection.commit()
+    connection.close()
+
+
+# Initialise the database
+init_db()
 
 # Official product catalogue and prices
 PRODUCTS = {
@@ -187,42 +220,60 @@ def calculate_cart_total(cart):
     return total
 
 
+
+
 @app.route("/api/initialize-payment", methods=["POST"])
 def initialize_payment():
     data = request.get_json(silent=True) or {}
 
-    # Get customer information
     customer_name = data.get("name")
     customer_phone = data.get("phone")
     customer_email = data.get("email")
-
-    # Get cart
+    fulfilment = data.get("fulfilment")
+    delivery_address = data.get("delivery_address")
     cart = data.get("cart")
 
     # Validate customer information
-    if not all([customer_name, customer_phone, customer_email]):
-        return jsonify({"error": "Please provide all customer details."}), 400
+    if not all([
+        customer_name,
+        customer_phone,
+        customer_email
+    ]):
+        return jsonify({
+            "error": "Please provide all customer details."
+        }), 400
 
-    # Calculate the total using backend prices
+    # Validate fulfilment option
+    if fulfilment not in ["pickup", "delivery"]:
+        return jsonify({
+            "error": "Please select Pickup or Delivery."
+        }), 400
+
+    if fulfilment == "delivery" and not delivery_address:
+        return jsonify({
+            "error": "Please provide your delivery address."
+        }), 400
+
+    # Calculate the official order total
     try:
         total = calculate_cart_total(cart)
     except (ValueError, TypeError) as error:
         return jsonify({"error": str(error)}), 400
 
-    # Check that the Paystack key is available
     if not PAYSTACK_SECRET_KEY:
-        return jsonify({"error": "Payment service is not configured."}), 500
+        return jsonify({
+            "error": "Payment service is not configured."
+        }), 500
 
-    # Prepare Paystack payment request
     payment_data = {
         "email": customer_email,
         "amount": total * 100,
         "currency": "NGN",
-        "callback_url": "http://127.0.0.1:5000/api/payment/callback",
+        "callback_url": "http://127.0.0.1:5000/api/verify-payment",
         "metadata": {
             "customer_name": customer_name,
             "customer_phone": customer_phone,
-            "cart": cart
+            "fulfilment": fulfilment
         }
     }
 
@@ -244,15 +295,167 @@ def initialize_payment():
                 "error": "Unable to initialise payment. Please try again."
             }), 502
 
+        reference = result["data"]["reference"]
+
+        # Save the pending order in SQLite
+        connection = sqlite3.connect(DATABASE)
+
+        connection.execute("""
+            INSERT INTO orders (
+                reference,
+                customer_name,
+                customer_phone,
+                customer_email,
+                fulfilment,
+                delivery_address,
+                cart,
+                amount
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            reference,
+            customer_name,
+            customer_phone,
+            customer_email,
+            fulfilment,
+            delivery_address if fulfilment == "delivery" else None,
+            json.dumps(cart),
+            total * 100
+        ))
+
+        connection.commit()
+        connection.close()
+
         return jsonify({
             "authorization_url": result["data"]["authorization_url"],
-            "reference": result["data"]["reference"]
+            "reference": reference
         })
 
     except requests.RequestException:
         return jsonify({
             "error": "Could not connect to the payment service."
         }), 502
+
+    except sqlite3.Error:
+        return jsonify({
+            "error": "Could not save your order. Please try again."
+        }), 500
+
+        
+
+
+@app.route("/api/verify-payment", methods=["GET"])
+def verify_payment():
+    reference = request.args.get("reference")
+
+    if not reference:
+        return jsonify({
+            "error": "Transaction reference is required."
+        }), 400
+
+    if not PAYSTACK_SECRET_KEY:
+        return jsonify({
+            "error": "Payment service is not configured."
+        }), 500
+
+    # Find the order in SQLite
+    try:
+        connection = sqlite3.connect(DATABASE)
+        connection.row_factory = sqlite3.Row
+
+        order = connection.execute(
+            "SELECT * FROM orders WHERE reference = ?",
+            (reference,)
+        ).fetchone()
+
+        if order is None:
+            connection.close()
+            return jsonify({
+                "error": "Order not found."
+            }), 404
+
+        if order["status"] == "paid":
+            connection.close()
+            return jsonify({
+                "message": "This payment has already been verified."
+            }), 200
+
+        expected_amount = order["amount"]
+
+        # Verify payment directly with Paystack
+        response = requests.get(
+            f"https://api.paystack.co/transaction/verify/{reference}",
+            headers={
+                "Authorization": f"Bearer {PAYSTACK_SECRET_KEY}"
+            },
+            timeout=30
+        )
+
+        result = response.json()
+
+        if response.status_code != 200 or not result.get("status"):
+            connection.close()
+            return jsonify({
+                "error": "Unable to verify payment."
+            }), 502
+
+        transaction = result.get("data", {})
+
+        if transaction.get("status") != "success":
+            connection.close()
+            return jsonify({
+                "error": "Payment has not been completed."
+            }), 400
+
+        if transaction.get("currency") != "NGN":
+            connection.close()
+            return jsonify({
+                "error": "Unexpected payment currency."
+            }), 400
+
+        if transaction.get("amount") != expected_amount:
+            connection.close()
+            return jsonify({
+                "error": "Payment amount does not match the order total."
+            }), 400
+
+        # Mark the order as paid
+        connection.execute(
+            """
+            UPDATE orders
+            SET status = 'paid'
+            WHERE reference = ? AND status = 'pending'
+            """,
+            (reference,)
+        )
+
+        connection.commit()
+        connection.close()
+
+        return jsonify({
+            "message": "Payment verified successfully!",
+            "reference": reference,
+            "amount": expected_amount,
+            "currency": "NGN"
+        })
+
+    except requests.RequestException:
+        if "connection" in locals():
+            connection.close()
+
+        return jsonify({
+            "error": "Could not connect to Paystack."
+        }), 502
+
+    except sqlite3.Error:
+        if "connection" in locals():
+            connection.close()
+
+        return jsonify({
+            "error": "Could not access the order database."
+        }), 500
+
+
 
 
 PICKUP_LOCATION = (
